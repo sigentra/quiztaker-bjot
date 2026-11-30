@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import { studentApi } from '../../lib/api/attendance-client';
 import { SessionWithAttendanceStatus } from '../../types/global';
@@ -28,16 +28,7 @@ export default function TodaysClassesClient({
   const [successMessage, setSuccessMessage] = useState('');
   const [markingAttendance, setMarkingAttendance] = useState<string | null>(null);
 
-  // Poll for updates every 30 seconds
-  useEffect(() => {
-    const interval = setInterval(() => {
-      loadTodaysClasses();
-    }, 30000);
-
-    return () => clearInterval(interval);
-  }, []);
-
-  const loadTodaysClasses = async () => {
+  const loadTodaysClasses = useCallback(async () => {
     setIsLoading(true);
     setError('');
     try {
@@ -48,7 +39,22 @@ export default function TodaysClassesClient({
     } finally {
       setIsLoading(false);
     }
-  };
+  }, []);
+
+  useEffect(() => {
+    const interval = setInterval(() => void loadTodaysClasses(), 30000);
+    return () => clearInterval(interval);
+  }, [loadTodaysClasses]);
+
+  useEffect(() => {
+    const deadlines = classes
+      .filter((session) => session.status === 'scheduled' || session.status === 'ongoing')
+      .map((session) => Date.parse(session.autoClosesAt || session.expiresAt || ''))
+      .filter(Number.isFinite);
+    if (!deadlines.length) return;
+    const timer = setTimeout(() => void loadTodaysClasses(), Math.max(0, Math.min(...deadlines) - Date.now()) + 100);
+    return () => clearTimeout(timer);
+  }, [classes, loadTodaysClasses]);
 
   const handleMarkAttendance = async (sessionId: string) => {
     setMarkingAttendance(sessionId);
@@ -73,7 +79,7 @@ export default function TodaysClassesClient({
     const hasMarkedAttendance = session.attendanceMarked;
     
     const timeRemaining = isWindowOpen && session.attendanceWindow.openedAt
-      ? getTimeRemaining(session.attendanceWindow.openedAt, session.attendanceWindow.durationMinutes)
+      ? getTimeRemaining(session.attendanceWindow.openedAt, session.attendanceWindow.durationMinutes, session.autoClosesAt)
       : null;
 
     const canMarkAttendance = isWindowOpen && !hasMarkedAttendance && (!timeRemaining || !timeRemaining.isExpired);

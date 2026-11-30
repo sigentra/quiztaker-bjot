@@ -51,14 +51,16 @@ export function isSessionActive(startTime: string, endTime: string): boolean {
 }
 
 // Calculate time remaining for attendance window
-export function getTimeRemaining(openedAt: string, durationMinutes: number): {
+export function getTimeRemaining(openedAt: string, durationMinutes: number, autoClosesAt?: string): {
   isExpired: boolean;
   minutesLeft: number;
   secondsLeft: number;
   displayText: string;
 } {
   const openTime = new Date(openedAt);
-  const closeTime = new Date(openTime.getTime() + durationMinutes * 60 * 1000);
+  const windowEnd = openTime.getTime() + durationMinutes * 60 * 1000;
+  const sessionEnd = autoClosesAt ? Date.parse(autoClosesAt) : windowEnd;
+  const closeTime = new Date(Math.min(windowEnd, Number.isFinite(sessionEnd) ? sessionEnd : windowEnd));
   const now = new Date();
   const diffMs = closeTime.getTime() - now.getTime();
   
