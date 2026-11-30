@@ -14,7 +14,7 @@ import PortalLogo from "@/components/PortalLogo";
 
 export default function Login() {
   const backendUrl =
-    process.env.BACKEND_URL || "https://bjot-backend-nine.vercel.app/api";
+    process.env.BACKEND_URL || "https://bjot-backend.vercel.app/api";
   const [accessCode, setAccessCode] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState("");
