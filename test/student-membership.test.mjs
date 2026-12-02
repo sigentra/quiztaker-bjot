@@ -52,6 +52,9 @@ test('regular or expired access stays restricted while Lite and legacy premium r
   for (const level of ['lite', null]) {
     const premium = withSubscription(subscription('premium', level));
     assert.equal((await premium(request('/study-hub'))).headers.get('x-middleware-next'), '1');
+    for (const path of ['/todays-class', '/attendance', '/schedule', '/api/attendance/classes', '/api/attendance/session/session-1']) {
+      assert.equal((await premium(request(path))).headers.get('x-middleware-next'), '1', `${level}: ${path}`);
+    }
     assert.equal((await premium(request('/jamb-past-questions'))).headers.get('location'), 'https://students.example/dashboard?pro=required');
   }
   for (const level of ['pro', 'pro-max']) {

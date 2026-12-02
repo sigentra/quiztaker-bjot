@@ -48,9 +48,9 @@ export default function SimulatorHeader({
 
         {mode === "exam" ? (
           <div className="flex items-center gap-2 sm:gap-3">
-            <span className="hidden rounded-md bg-[#edf3ef] px-3 py-2 text-sm font-black text-[#0d3b2e] sm:block">
+            {timer && <span className="hidden rounded-md bg-[#edf3ef] px-3 py-2 text-sm font-black text-[#0d3b2e] sm:block">
               {timer}
-            </span>
+            </span>}
             {onCalculatorToggle && (
               <button
                 onClick={onCalculatorToggle}

@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Award, Clock3, RotateCcw } from "lucide-react";
+import { Award, RotateCcw } from "lucide-react";
 import ExamWorkspace from "@/components/cbt/ExamWorkspace";
 import SimulatorHeader from "@/components/cbt/SimulatorHeader";
 import CalculatorWidget from "@/components/cbt/CalculatorWidget";
@@ -35,7 +35,7 @@ type Attempt = {
   year: number;
   papers: Paper[];
   startedAt: string;
-  expiresAt: string;
+  expiresAt: string | null;
   durationSeconds: number;
   totalQuestions: number;
   answers: Record<string, string>;
@@ -53,7 +53,8 @@ type Result = {
   scoreOutOf400?: number;
   review: ReviewedAnswer[];
 };
-type Active = { id: string; year: number; expiresAt: string };
+type PracticeMode = 'single-subject' | 'multi-subject';
+type Active = { id: string; year: number; mode?: PracticeMode; paperSnapshot?: Paper[] };
 
 async function request<T>(
   path: string,
@@ -72,20 +73,18 @@ async function request<T>(
     throw new Error(data.message || "Practice service is unavailable");
   return data;
 }
-const formatTime = (seconds: number) =>
-  `${Math.floor(seconds / 3600)}:${String(Math.floor((seconds % 3600) / 60)).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`;
 
 export default function JambPastQuestionsPractice() {
   const [availability, setAvailability] = useState<Availability | null>(null);
   const [active, setActive] = useState<Active[]>([]);
   const [year, setYear] = useState<number | null>(null);
   const [selected, setSelected] = useState<string[]>([]);
+  const [mode, setMode] = useState<PracticeMode>('multi-subject');
   const [attempt, setAttempt] = useState<Attempt | null>(null);
   const [result, setResult] = useState<Result | null>(null);
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [setIndex, setSetIndex] = useState(0);
   const [questionIndex, setQuestionIndex] = useState(0);
-  const [remaining, setRemaining] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [calculator, setCalculator] = useState(false);
@@ -124,15 +123,10 @@ export default function JambPastQuestionsPractice() {
     attemptRef.current = next;
     answersRef.current = next.answers || {};
     setAttempt(next);
-    setRemaining(
-      Math.max(
-        0,
-        Math.ceil((new Date(next.expiresAt).getTime() - Date.now()) / 1000),
-      ),
-    );
     setAnswers(next.answers || {});
     setYear(next.year);
     setSelected(next.papers.map((paper) => paper.subjectId));
+    setMode(next.papers.length === 1 ? 'single-subject' : 'multi-subject');
     setSetIndex(0);
     setQuestionIndex(0);
     setResult(null);
@@ -159,12 +153,13 @@ export default function JambPastQuestionsPractice() {
     }
   };
   const start = async () => {
-    if (!year || selected.length !== 4 || busy) return;
+    if (!year || selected.length !== (mode === 'single-subject' ? 1 : 4) || busy) return;
     try {
       setBusy(true);
       setError("");
       const data = await request<{ attempt: Attempt }>("attempts", "POST", {
         year,
+        mode,
         subjectIds: selected,
       });
       activateAttempt(data.attempt);
@@ -176,11 +171,10 @@ export default function JambPastQuestionsPractice() {
       setBusy(false);
     }
   };
-  const submit = useCallback(async (automatic = false) => {
+  const submit = useCallback(async () => {
     const current = attemptRef.current;
     if (!current || submitting.current) return;
     if (
-      !automatic &&
       !window.confirm(
         `Submit ${Object.values(answersRef.current).filter(Boolean).length}/${current.totalQuestions} answered questions?`,
       )
@@ -210,28 +204,9 @@ export default function JambPastQuestionsPractice() {
     }
   }, []);
 
-  useEffect(() => {
-    if (!attempt) return;
-    const tick = () =>
-      setRemaining(
-        Math.max(
-          0,
-          Math.ceil(
-            (new Date(attempt.expiresAt).getTime() - Date.now()) / 1000,
-          ),
-        ),
-      );
-    tick();
-    const timer = window.setInterval(tick, 1000);
-    return () => window.clearInterval(timer);
-  }, [attempt]);
-  useEffect(() => {
-    if (attempt && remaining === 0) void submit(true);
-  }, [attempt, remaining, submit]);
-
   const onAnswer = (questionId: string, answer: string) => {
     const current = attemptRef.current;
-    if (!current || remaining <= 0) return;
+    if (!current || submitting.current) return;
     const updated = { ...answersRef.current, [questionId]: answer };
     answersRef.current = updated;
     setAnswers(updated);
@@ -291,7 +266,7 @@ export default function JambPastQuestionsPractice() {
                 setAttempt(null);
               }}
             >
-              <RotateCcw size={17} /> Practise another year
+              <RotateCcw size={17} /> Practise again
             </button>
           </section>
           <ScoreMeme percentage={resultPercentage(result)} />
@@ -305,14 +280,12 @@ export default function JambPastQuestionsPractice() {
       <div className="portal-page">
         <SimulatorHeader
           mode="exam"
-          timer={formatTime(remaining)}
           showCalculator={calculator}
           onCalculatorToggle={() => setCalculator((value) => !value)}
           onSubmit={() => void submit()}
         />
-        <div className="border-b border-[#dce5df] bg-[#edf3ef] px-4 py-2 text-center text-xs font-bold text-[#15513e] sm:hidden">
-          <Clock3 className="mr-1 inline size-4" />
-          {formatTime(remaining)} remaining
+        <div className="border-b border-[#dce5df] bg-[#edf3ef] px-4 py-2 text-center text-xs font-bold text-[#15513e]">
+          Untimed practice · {attempt.papers.length === 1 ? attempt.papers[0].subjectTitle : 'Four-subject mock'} · Submit when you are ready
         </div>
         {error && (
           <p
@@ -381,8 +354,8 @@ export default function JambPastQuestionsPractice() {
           </p>
           <h1 className="mt-2 text-3xl font-black">JAMB Past Questions</h1>
           <p className="mt-2 text-sm text-white/80">
-            Choose one year, Use of English, and three other subjects. Every
-            question will come from that year.
+            Practise one subject or a four-subject mock from a single year.
+            There is no timer. Save your answers and submit when you are ready.
           </p>
         </header>
         {error && (
@@ -404,13 +377,22 @@ export default function JambPastQuestionsPractice() {
                   onClick={() => void resume(item.id)}
                   className="rounded-lg border border-[#b6cfc0] px-4 py-2 text-sm font-bold text-[#15513e] disabled:opacity-50"
                 >
-                  {item.year} attempt · resume or view result
+                  {item.year} · {item.paperSnapshot?.length === 1 ? item.paperSnapshot[0].subjectTitle : 'Four-subject mock'} · resume or view result
                 </button>
               ))}
             </div>
           </section>
         )}
         <section className="mt-6 rounded-xl border border-[#dce5df] bg-white p-6">
+          <fieldset className="mb-6">
+            <legend className="text-sm font-bold">Practice mode</legend>
+            <div className="mt-3 flex flex-wrap gap-4">
+              {(['multi-subject', 'single-subject'] as const).map((choice) => <label key={choice} className="flex cursor-pointer items-center gap-2 text-sm">
+                <input type="radio" name="practice-mode" value={choice} checked={mode === choice} onChange={() => { setMode(choice); setSelected([]); }} />
+                {choice === 'single-subject' ? 'Single subject' : 'Four-subject mock'}
+              </label>)}
+            </div>
+          </fieldset>
           <label className="block text-sm font-bold" htmlFor="practice-year">
             Exam year
           </label>
@@ -439,10 +421,9 @@ export default function JambPastQuestionsPractice() {
           )}
           {year !== null && (
             <>
-              <h2 className="mt-6 font-bold">Subjects ({selected.length}/4)</h2>
+              <h2 className="mt-6 font-bold">Subjects ({selected.length}/{mode === 'single-subject' ? 1 : 4})</h2>
               <p className="mt-1 text-sm text-[#64726a]">
-                Use of English is compulsory. Unavailable subjects need a
-                published, usable paper for {year}.
+                {mode === 'single-subject' ? 'Choose any one subject.' : 'Use of English is compulsory.'} Unavailable subjects need a published, usable paper for {year}.
               </p>
               <div className="mt-4 grid gap-3 sm:grid-cols-2">
                 {availability?.subjects.map((subject) => {
@@ -456,13 +437,14 @@ export default function JambPastQuestionsPractice() {
                       className={`flex items-start gap-3 rounded-lg border p-4 ${paper ? "cursor-pointer border-[#dce5df]" : "border-slate-200 bg-slate-50 text-slate-500"}`}
                     >
                       <input
-                        type="checkbox"
+                        type={mode === 'single-subject' ? 'radio' : 'checkbox'}
+                        name={mode === 'single-subject' ? 'practice-subject' : undefined}
                         className="mt-1"
-                        disabled={!paper || (!checked && selected.length >= 4)}
+                        disabled={!paper || (mode === 'multi-subject' && !checked && selected.length >= 4)}
                         checked={checked}
                         onChange={() =>
                           setSelected((items) =>
-                            checked
+                            mode === 'single-subject' ? [subject._id] : checked
                               ? items.filter((id) => id !== subject._id)
                               : [...items, subject._id],
                           )
@@ -471,7 +453,7 @@ export default function JambPastQuestionsPractice() {
                       <span>
                         <strong className="block text-sm">
                           {subject.title}
-                          {isEnglishSubject(subject.title)
+                          {mode === 'multi-subject' && isEnglishSubject(subject.title)
                             ? " · compulsory"
                             : ""}
                         </strong>
@@ -485,8 +467,8 @@ export default function JambPastQuestionsPractice() {
                   );
                 })}
               </div>
-              {papers.length < 4 ||
-              !papers.some((paper) => isEnglishSubject(paper.subjectTitle)) ? (
+              {mode === 'multi-subject' && (papers.length < 4 ||
+              !papers.some((paper) => isEnglishSubject(paper.subjectTitle))) ? (
                 <p className="mt-4 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">
                   A four-subject attempt is unavailable for {year} until Use of
                   English and at least three other subjects are published.
@@ -495,19 +477,19 @@ export default function JambPastQuestionsPractice() {
               <button
                 disabled={
                   busy ||
-                  selected.length !== 4 ||
-                  selected.filter((id) =>
+                  selected.length !== (mode === 'single-subject' ? 1 : 4) ||
+                  (mode === 'multi-subject' && selected.filter((id) =>
                     isEnglishSubject(
                       availability?.subjects.find(
                         (subject) => subject._id === id,
                       )?.title || "",
                     ),
-                  ).length !== 1
+                  ).length !== 1)
                 }
                 onClick={() => void start()}
                 className="mt-6 rounded-lg bg-[#0d3b2e] px-6 py-3 text-sm font-bold text-white disabled:cursor-not-allowed disabled:opacity-50"
               >
-                {busy ? "Starting…" : "Start timed practice"}
+                {busy ? "Starting…" : mode === 'single-subject' ? "Start single-subject practice" : "Start four-subject practice"}
               </button>
             </>
           )}

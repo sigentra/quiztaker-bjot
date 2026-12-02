@@ -537,7 +537,7 @@ export default function QuizTakerDashboard() {
             <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
               <LearningCard
                 title="JAMB Past Questions"
-                description="Practise one exam year with Use of English and three other subjects."
+                description="Practise a single subject or a four-subject mock from one exam year, at your own pace."
                 action={subscription?.hasProAccess ? "Start JAMB practice" : "Upgrade to Pro"}
                 href="/jamb-past-questions"
                 icon={BookOpen}
