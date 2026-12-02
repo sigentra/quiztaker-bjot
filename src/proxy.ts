@@ -1,4 +1,4 @@
-import { billingReturn } from "@/lib/billing";
+import { billingReturn, isSubscription } from "@/lib/billing";
 import { NextRequest, NextResponse } from "next/server"
 
 export async function proxy(request: NextRequest) {
@@ -11,15 +11,16 @@ export async function proxy(request: NextRequest) {
   const premiumApi = pathname === '/api/attendance' || pathname.startsWith('/api/attendance/')
   if (isAuthenticated && (premiumPage || premiumApi || proPage)) {
     try {
-      const response = await fetch(`${process.env.BACKEND_URL || 'http://localhost:5004/api'}/quiztaker/dashboard`, {
+      const response = await fetch(`${(process.env.BACKEND_URL || 'http://localhost:5004/api').replace(/\/$/, '')}/payments/subscription`, {
         headers: { Authorization: `Bearer ${token}` }, cache: 'no-store',
       })
       if (!response.ok) throw new Error('Unable to verify membership')
       const data = await response.json()
-      if (proPage && data.quizTaker?.subscription?.hasProAccess !== true) {
+      if (!data.success || !isSubscription(data.subscription)) throw new Error('Unable to verify membership')
+      if (proPage && data.subscription.hasProAccess !== true) {
         return NextResponse.redirect(new URL('/dashboard?pro=required', request.url))
       }
-      if (data.quizTaker?.accountType !== 'premium') {
+      if (data.subscription.accountType !== 'premium') {
         if (premiumApi) return NextResponse.json({ error: 'Subscribe to the premium class to access this feature' }, { status: 403 })
         return NextResponse.redirect(new URL('/dashboard?premium=required', request.url))
       }

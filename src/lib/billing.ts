@@ -6,6 +6,16 @@ export type Subscription = {
   hasProAccess: boolean;
 };
 
+export function isSubscription(value: unknown): value is Subscription {
+  if (!value || typeof value !== "object") return false;
+  const subscription = value as Record<string, unknown>;
+  return (subscription.accountType === "regular" || subscription.accountType === "premium") &&
+    typeof subscription.hasProAccess === "boolean" &&
+    (subscription.planId === null || typeof subscription.planId === "string") &&
+    (subscription.planLevel === null || subscription.planLevel === "lite" || subscription.planLevel === "pro" || subscription.planLevel === "pro-max") &&
+    (subscription.expiresAt === null || (typeof subscription.expiresAt === "string" && Number.isFinite(Date.parse(subscription.expiresAt))));
+}
+
 export type PaymentPlan = {
   id: string;
   track: "Science" | "Art & Commercial";

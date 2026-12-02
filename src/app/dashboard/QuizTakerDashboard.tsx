@@ -19,11 +19,11 @@ import {
   X,
 } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import DashboardLogoutButton from "@/components/dashboard/DashboardLogoutButton";
 import LearningStreak from "@/components/dashboard/LearningStreak";
 import { StudentHeader } from "@/components/layout/StudentHeader";
-import { formatExpiry, type Subscription } from "@/lib/billing";
+import { formatExpiry, isSubscription, type Subscription } from "@/lib/billing";
 
 interface Submission {
   id: string;
@@ -82,6 +82,7 @@ function LearningCard({
   accent = "emerald",
   badge,
   locked = false,
+  accessStatus,
   onLocked,
 }: {
   title: string;
@@ -92,6 +93,7 @@ function LearningCard({
   accent?: "emerald" | "gold" | "orange";
   badge?: string;
   locked?: boolean;
+  accessStatus?: "checking" | "unavailable";
   onLocked?: () => void;
 }) {
   const accents = {
@@ -112,7 +114,7 @@ function LearningCard({
             {badge}
           </span>
         )}
-        {locked && <Lock size={15} className="text-[#89968f]" />}
+        {locked && !accessStatus && <Lock size={15} className="text-[#89968f]" />}
       </div>
       <h3 className="text-[0.966875rem] font-extrabold tracking-[-0.02em] text-[#17231e]">
         {title}
@@ -120,7 +122,17 @@ function LearningCard({
       <p className="mt-2 text-[0.82875rem] leading-[1.38125rem] text-[#64726a]">
         {description}
       </p>
-      {locked ? (
+      {accessStatus ? (
+        <button
+          type="button"
+          disabled
+          aria-busy={accessStatus === "checking"}
+          className="mt-auto flex items-center justify-between rounded-md bg-[#edf3ef] px-3 py-2 text-[0.7596875rem] font-bold text-[#64726a]"
+        >
+          {accessStatus === "checking" ? "Checking access…" : "Access unavailable"}
+          {accessStatus === "checking" ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <AlertCircle size={14} aria-hidden="true" />}
+        </button>
+      ) : locked ? (
         <button
           type="button"
           onClick={onLocked}
@@ -152,10 +164,11 @@ export default function QuizTakerDashboard() {
   } | null>(null);
   const [assignedQuizzes, setAssignedQuizzes] = useState<AssignedQuiz[]>([]);
   const [studentName, setStudentName] = useState("");
-  const [accountType, setAccountType] = useState<"premium" | "regular" | null>(
-    null,
-  );
   const [subscription, setSubscription] = useState<Subscription | null>(null);
+  const [membershipLoading, setMembershipLoading] = useState(true);
+  const [membershipError, setMembershipError] = useState("");
+  const accountType = subscription?.accountType ?? null;
+  const accessStatus = subscription ? undefined : membershipLoading ? "checking" : "unavailable";
   const [premiumMessage, setPremiumMessage] = useState("");
   const [loading, setLoading] = useState(true);
   const [assignedLoading, setAssignedLoading] = useState(true);
@@ -166,6 +179,27 @@ export default function QuizTakerDashboard() {
   );
   const [filter, setFilter] = useState<Filter>("all");
   const greeting = getGreeting();
+
+  const fetchMembership = useCallback(async () => {
+    setMembershipLoading(true);
+    setMembershipError("");
+    try {
+      const response = await fetch("/api/payments/subscription", { cache: "no-store" });
+      const data = await response.json();
+      if (!response.ok || !data.success || !isSubscription(data.subscription)) {
+        throw new Error(data.message || "Unable to check your access. Please try again.");
+      }
+      setSubscription(data.subscription);
+    } catch (err) {
+      setMembershipError(err instanceof Error ? err.message : "Unable to check your access. Please try again.");
+    } finally {
+      setMembershipLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void fetchMembership();
+  }, [fetchMembership]);
 
   const fetchSubmissions = async () => {
     try {
@@ -217,10 +251,7 @@ export default function QuizTakerDashboard() {
           ? data.quizTaker.name.trim()
           : "",
       );
-      setAccountType(
-        data.quizTaker?.accountType === "premium" ? "premium" : "regular",
-      );
-      setSubscription(data.quizTaker?.subscription || null);
+      // Membership loads independently so assigned exams cannot delay access.
       setAssignedQuizzes(
         data.success ? data.quizTaker?.assignedQuizzes || [] : [],
       );
@@ -298,6 +329,7 @@ export default function QuizTakerDashboard() {
   const showPremium = (feature: string) =>
     setPremiumMessage(`Subscribe to the premium class to access ${feature}.`);
   const startQuiz = (quiz: AssignedQuiz) => {
+    if (!subscription) return;
     if (accountType !== "premium") return showPremium("assigned mocks");
     window.location.href = `/assigned-quiz/${quiz.quizId}`;
   };
@@ -359,11 +391,18 @@ export default function QuizTakerDashboard() {
               </h1>
             </div>
             <div className="flex flex-wrap items-center gap-3">
-              <Link href="/billing" className="rounded-lg bg-[#0d3b2e] px-4 py-2 text-sm font-bold text-white">{accountType === "premium" ? "Manage plan" : "Upgrade to premium"}</Link>
+              <Link href="/billing" className="rounded-lg bg-[#0d3b2e] px-4 py-2 text-sm font-bold text-white">{accountType === null ? "View plans" : accountType === "premium" ? "Manage plan" : "Upgrade to premium"}</Link>
               <DashboardLogoutButton />
             </div>
           </div>
 
+          {membershipLoading && <p role="status" className="mb-4 flex items-center gap-2 text-sm text-[#64726a]">
+            <Loader2 size={16} className="animate-spin" aria-hidden="true" /> Checking access…
+          </p>}
+          {membershipError && <div role="alert" className="mb-4 flex flex-wrap items-center gap-3 rounded-lg bg-[#fff1ed] p-3 text-sm text-[#b85b26]">
+            <span>{membershipError}</span>
+            <button type="button" onClick={() => void fetchMembership()} className="font-bold underline">Retry access check</button>
+          </div>}
           {subscription && <p className="mb-4 text-sm text-[#64726a]">
             {subscription.accountType === "premium" ? `Premium${subscription.planLevel ? ` · ${subscription.planLevel === "pro-max" ? "Pro Max" : subscription.planLevel === "pro" ? "Pro" : "Lite"}` : ""}` : "Regular account"}
             {subscription.accountType === "premium" && subscription.expiresAt ? ` · Active until ${formatExpiry(subscription.expiresAt)}` : ""}
@@ -503,18 +542,23 @@ export default function QuizTakerDashboard() {
                 href="/jamb-past-questions"
                 icon={BookOpen}
                 badge="Pro plans"
+                accessStatus={accessStatus}
                 locked={!subscription?.hasProAccess}
                 onLocked={() => setPremiumMessage("Choose an active Pro or Pro Max plan to access JAMB past questions. Lite plans do not include this feature.")}
               />
               <LearningCard
                 title="CBT Simulator"
                 description={
-                  accountType === "premium"
+                  accountType === null
+                    ? "Timed four-subject practice for your UTME preparation."
+                    : accountType === "premium"
                     ? "Full official exam mode with a timed four-subject mock."
                     : "Timed four-subject practice with the same 10 questions per subject."
                 }
                 action={
-                  accountType === "premium"
+                  accountType === null
+                    ? "Start CBT practice"
+                    : accountType === "premium"
                     ? "Start Mock (400 Marks)"
                     : "Start 40-Question Mock"
                 }
@@ -529,6 +573,7 @@ export default function QuizTakerDashboard() {
                 href="/study-hub"
                 icon={BookOpen}
                 badge="Study notes"
+                accessStatus={accessStatus}
                 locked={accountType !== "premium"}
                 onLocked={() => showPremium("Study Hub")}
               />
@@ -539,6 +584,7 @@ export default function QuizTakerDashboard() {
                 href="/textbooks"
                 icon={BookOpen}
                 badge="Pro plans"
+                accessStatus={accessStatus}
                 locked={!subscription?.hasProAccess}
                 onLocked={() => setPremiumMessage("Choose an active Pro or Pro Max plan to access textbooks for your subjects.")}
               />
@@ -550,6 +596,7 @@ export default function QuizTakerDashboard() {
                 icon={Target}
                 accent="orange"
                 badge="Deep practice"
+                accessStatus={accessStatus}
                 locked={accountType !== "premium"}
                 onLocked={() => showPremium("Subject Tests")}
               />
@@ -569,6 +616,7 @@ export default function QuizTakerDashboard() {
                 href="/todays-class"
                 icon={UserCheck}
                 badge="+50 XP"
+                accessStatus={accessStatus}
                 locked={accountType !== "premium"}
                 onLocked={() => showPremium("Attendance & Check-in")}
               />
@@ -579,6 +627,7 @@ export default function QuizTakerDashboard() {
                 href="/schedule"
                 icon={Calendar}
                 badge="This week"
+                accessStatus={accessStatus}
                 locked={accountType !== "premium"}
                 onLocked={() => showPremium("Class Schedule")}
               />
@@ -687,7 +736,11 @@ export default function QuizTakerDashboard() {
                     {pendingCount} pending
                   </span>
                 </div>
-                {accountType !== "premium" ? (
+                {accessStatus ? (
+                  <p className="flex items-center gap-2 py-6 text-sm text-[#718078]">
+                    {accessStatus === "checking" ? <><Loader2 size={16} className="animate-spin" aria-hidden="true" /> Checking access…</> : "Your access could not be confirmed. Retry the access check above."}
+                  </p>
+                ) : accountType !== "premium" ? (
                   <button
                     onClick={() => showPremium("assigned mocks")}
                     className="flex w-full items-center gap-2 rounded-md bg-[#edf3ef] p-4 text-left text-sm font-bold text-[#113c2e]"
@@ -716,11 +769,13 @@ export default function QuizTakerDashboard() {
                       ))}
                     </div>
                     {assignedLoading ? (
-                      <div className="grid place-items-center py-8">
+                      <div role="status" className="grid place-items-center gap-2 py-8 text-sm text-[#718078]">
                         <Loader2
                           className="animate-spin text-[#15513e]"
                           size={20}
+                          aria-hidden="true"
                         />
+                        Loading assigned exams…
                       </div>
                     ) : assignedError ? (
                       <button
