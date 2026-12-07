@@ -38,6 +38,7 @@ type Attempt = {
   expiresAt: string | null;
   durationSeconds: number;
   totalQuestions: number;
+  remainingSeconds?: number | null;
   answers: Record<string, string>;
   questionsBySet: Record<string, CbtQuestion[]>;
 };
@@ -61,17 +62,21 @@ async function request<T>(
   method = "GET",
   body?: object,
 ): Promise<T> {
-  const response = await fetch(`/api/past-questions/${path}`, {
-    method,
-    headers: body ? { "Content-Type": "application/json" } : undefined,
-    body: body ? JSON.stringify(body) : undefined,
-    cache: "no-store",
-  });
-  const data: { success?: boolean; message?: string } & T =
-    await response.json();
-  if (!response.ok || !data.success)
-    throw new Error(data.message || "Practice service is unavailable");
-  return data;
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 15000);
+  try {
+    const response = await fetch(`/api/past-questions/${path}`, {
+      method,
+      headers: body ? { "Content-Type": "application/json" } : undefined,
+      body: body ? JSON.stringify(body) : undefined,
+      cache: "no-store",
+      signal: controller.signal,
+    });
+    const data: { success?: boolean; message?: string } & T = await response.json();
+    if (!response.ok || !data.success)
+      throw new Error(data.message || "Practice service is unavailable");
+    return data;
+  } finally { clearTimeout(timeout); }
 }
 
 export default function JambPastQuestionsPractice() {
@@ -88,6 +93,10 @@ export default function JambPastQuestionsPractice() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [calculator, setCalculator] = useState(false);
+  const [durationMinutes, setDurationMinutes] = useState(120);
+  const [seconds, setSeconds] = useState<number | null>(null);
+  const deadlineRef = useRef<number | null>(null);
+  const autoSubmitted = useRef(false);
   const attemptRef = useRef<Attempt | null>(null);
   const answersRef = useRef<Record<string, string>>({});
   const saveQueue = useRef<Promise<unknown>>(Promise.resolve());
@@ -120,6 +129,10 @@ export default function JambPastQuestionsPractice() {
   }, []);
 
   const activateAttempt = (next: Attempt) => {
+    const remaining = next.remainingSeconds ?? (next.expiresAt ? Math.max(0, Math.ceil((Date.parse(next.expiresAt) - Date.now()) / 1000)) : null);
+    deadlineRef.current = remaining === null ? null : Date.now() + remaining * 1000;
+    autoSubmitted.current = false;
+    setSeconds(remaining);
     attemptRef.current = next;
     answersRef.current = next.answers || {};
     setAttempt(next);
@@ -154,6 +167,10 @@ export default function JambPastQuestionsPractice() {
   };
   const start = async () => {
     if (!year || selected.length !== (mode === 'single-subject' ? 1 : 4) || busy) return;
+    if (!Number.isInteger(durationMinutes) || durationMinutes < 1 || durationMinutes > (mode === 'single-subject' ? 30 : 120)) {
+      setError(`Choose a whole number of minutes from 1 to ${mode === 'single-subject' ? 30 : 120}.`);
+      return;
+    }
     try {
       setBusy(true);
       setError("");
@@ -161,6 +178,7 @@ export default function JambPastQuestionsPractice() {
         year,
         mode,
         subjectIds: selected,
+        durationSeconds: durationMinutes * 60,
       });
       activateAttempt(data.attempt);
     } catch (cause) {
@@ -171,11 +189,11 @@ export default function JambPastQuestionsPractice() {
       setBusy(false);
     }
   };
-  const submit = useCallback(async () => {
+  const submit = useCallback(async (automatic = false) => {
     const current = attemptRef.current;
     if (!current || submitting.current) return;
     if (
-      !window.confirm(
+      !automatic && !window.confirm(
         `Submit ${Object.values(answersRef.current).filter(Boolean).length}/${current.totalQuestions} answered questions?`,
       )
     )
@@ -204,18 +222,39 @@ export default function JambPastQuestionsPractice() {
     }
   }, []);
 
+  useEffect(() => {
+    if (!attempt || deadlineRef.current === null) return;
+    const tick = () => {
+      const remaining = Math.max(0, Math.ceil(((deadlineRef.current ?? Date.now()) - Date.now()) / 1000));
+      setSeconds(remaining);
+      if (remaining === 0 && !autoSubmitted.current) {
+        autoSubmitted.current = true;
+        void submit(true);
+      }
+    };
+    tick();
+    const interval = window.setInterval(tick, 1000);
+    return () => window.clearInterval(interval);
+  }, [attempt, submit]);
+
   const onAnswer = (questionId: string, answer: string) => {
     const current = attemptRef.current;
-    if (!current || submitting.current) return;
+    if (!current || submitting.current || (deadlineRef.current !== null && Date.now() >= deadlineRef.current)) return;
     const updated = { ...answersRef.current, [questionId]: answer };
     answersRef.current = updated;
     setAnswers(updated);
     saveQueue.current = saveQueue.current
       .catch(() => undefined)
       .then(async () => {
-        await request(`attempts/${current.id}/answers`, "PATCH", {
+        const data = await request<{ result?: Result }>(`attempts/${current.id}/answers`, "PATCH", {
           answers: { [questionId]: answer },
         });
+        if (data.result && attemptRef.current?.id === current.id) {
+          setResult(data.result);
+          setAttempt(null);
+          attemptRef.current = null;
+          setActive((items) => items.filter((item) => item.id !== current.id));
+        }
       });
     void saveQueue.current.catch((cause: unknown) =>
       setError(
@@ -282,10 +321,12 @@ export default function JambPastQuestionsPractice() {
           mode="exam"
           showCalculator={calculator}
           onCalculatorToggle={() => setCalculator((value) => !value)}
-          onSubmit={() => void submit()}
+          timer={seconds === null ? undefined : `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`}
+          onSubmit={() => void submit(seconds === 0)}
         />
         <div className="border-b border-[#dce5df] bg-[#edf3ef] px-4 py-2 text-center text-xs font-bold text-[#15513e]">
-          Untimed practice · {attempt.papers.length === 1 ? attempt.papers[0].subjectTitle : 'Four-subject mock'} · Submit when you are ready
+          {seconds === null ? 'Untimed practice' : `Time remaining: ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`} · {attempt.papers.length === 1 ? attempt.papers[0].subjectTitle : 'Four-subject mock'}
+          {seconds === 0 && ' · Time is up. Submit to view your result.'}
         </div>
         {error && (
           <p
@@ -355,7 +396,7 @@ export default function JambPastQuestionsPractice() {
           <h1 className="mt-2 text-3xl font-black">JAMB Past Questions</h1>
           <p className="mt-2 text-sm text-white/80">
             Practise one subject or a four-subject mock from a single year.
-            There is no timer. Save your answers and submit when you are ready.
+            Choose your timer before starting: up to 30 minutes for one subject or 120 minutes for four subjects.
           </p>
         </header>
         {error && (
@@ -388,11 +429,18 @@ export default function JambPastQuestionsPractice() {
             <legend className="text-sm font-bold">Practice mode</legend>
             <div className="mt-3 flex flex-wrap gap-4">
               {(['multi-subject', 'single-subject'] as const).map((choice) => <label key={choice} className="flex cursor-pointer items-center gap-2 text-sm">
-                <input type="radio" name="practice-mode" value={choice} checked={mode === choice} onChange={() => { setMode(choice); setSelected([]); }} />
+                <input type="radio" name="practice-mode" value={choice} checked={mode === choice} onChange={() => { setMode(choice); setSelected([]); setDurationMinutes(choice === 'single-subject' ? 30 : 120); }} />
                 {choice === 'single-subject' ? 'Single subject' : 'Four-subject mock'}
               </label>)}
             </div>
           </fieldset>
+          <div className="mb-6">
+            <label className="block text-sm font-bold" htmlFor="practice-duration">Timer (minutes)</label>
+            <input id="practice-duration" type="number" min={1} max={mode === 'single-subject' ? 30 : 120} step={1}
+              value={durationMinutes} onChange={(event) => setDurationMinutes(Number(event.target.value))}
+              aria-describedby="practice-timing-rules" className="mt-2 w-32 rounded-lg border border-[#b6cfc0] p-3" />
+            <p id="practice-timing-rules" className="mt-2 text-sm text-[#64726a]">Choose 1–{mode === 'single-subject' ? 30 : 120} minutes. The timer starts when you begin and keeps running if you leave. Saved answers are submitted when time runs out.</p>
+          </div>
           <label className="block text-sm font-bold" htmlFor="practice-year">
             Exam year
           </label>
@@ -477,6 +525,7 @@ export default function JambPastQuestionsPractice() {
               <button
                 disabled={
                   busy ||
+                  !Number.isInteger(durationMinutes) || durationMinutes < 1 || durationMinutes > (mode === 'single-subject' ? 30 : 120) ||
                   selected.length !== (mode === 'single-subject' ? 1 : 4) ||
                   (mode === 'multi-subject' && selected.filter((id) =>
                     isEnglishSubject(

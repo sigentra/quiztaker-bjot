@@ -14,11 +14,14 @@ export default function BillingClient({ initialPlan, cancelled }: { initialPlan:
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [supportWhatsappUrl, setSupportWhatsappUrl] = useState('https://wa.me/2349164896938');
   const load = useCallback(async () => {
     setLoading(true);
     setError("");
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 15000);
     try {
-      const response = await fetch("/api/payments/plans", { cache: "no-store" });
+      const response = await fetch("/api/payments/plans", { cache: "no-store", signal: controller.signal });
       if (response.status === 401) {
         window.location.assign(`/login?next=${encodeURIComponent(window.location.pathname + window.location.search)}`);
         return;
@@ -27,9 +30,10 @@ export default function BillingClient({ initialPlan, cancelled }: { initialPlan:
       if (!response.ok || !data.success || !Array.isArray(data.plans)) throw new Error(data.message || "Unable to load plans");
       setPlans(data.plans);
       setSubscription(data.subscription);
+      if (typeof data.supportWhatsappUrl === 'string' && /^https:\/\/wa\.me\/[1-9]\d{7,14}$/.test(data.supportWhatsappUrl)) setSupportWhatsappUrl(data.supportWhatsappUrl);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Unable to load plans");
-    } finally { setLoading(false); }
+    } finally { clearTimeout(timeout); setLoading(false); }
   }, []);
   useEffect(() => { void load(); }, [load]);
   const selected = plans.find((plan) => plan.id === selectedId);
@@ -44,9 +48,12 @@ export default function BillingClient({ initialPlan, cancelled }: { initialPlan:
     if (!selected || unavailableReason(selected) || busy) return;
     setBusy(true);
     setError("");
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 45000);
     try {
       const response = await fetch("/api/payments/initialize", {
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ planId: selected.id }),
+        signal: controller.signal,
       });
       if (response.status === 401) {
         window.location.assign(`/login?next=${encodeURIComponent(`/billing?plan=${selected.id}`)}`);
@@ -54,20 +61,25 @@ export default function BillingClient({ initialPlan, cancelled }: { initialPlan:
       }
       const data = await response.json();
       if (!response.ok || !data.success) throw new Error(data.message || "Could not start checkout");
+      if (data.verificationRequired && /^bjot-[0-9a-f-]{36}$/.test(data.reference)) {
+        window.location.assign(`/billing/callback?reference=${encodeURIComponent(data.reference)}`);
+        return;
+      }
       const checkoutUrl = new URL(data.authorizationUrl);
-      if (checkoutUrl.protocol !== "https:") throw new Error("The payment service returned an invalid checkout link. Please retry.");
+      if (checkoutUrl.protocol !== "https:" || !['checkout.bachs.io', 'sandbox-checkout.bachs.io'].includes(checkoutUrl.hostname)) throw new Error("The payment service returned an invalid checkout link. Please retry.");
       window.location.assign(checkoutUrl.href);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not start checkout");
+      setError(cause instanceof Error && ['TimeoutError', 'AbortError'].includes(cause.name)
+        ? 'Checkout took too long to respond. Please retry or contact BJOT support below.'
+        : cause instanceof Error ? cause.message : "Could not start checkout");
       setBusy(false);
-    }
+    } finally { clearTimeout(timeout); }
   };
   return <main className="min-h-screen bg-[#f6f4ee] px-4 py-8 text-[#0f3d2c] sm:py-12">
     <div className="mx-auto max-w-5xl">
       <div className="flex flex-wrap justify-between gap-4 text-sm font-bold"><Link href="/dashboard" className="underline">← Dashboard</Link><Link href="/pricing" className="underline">Compare plan features</Link></div>
       <h1 className="mt-8 text-3xl font-black sm:text-4xl">Choose your premium plan</h1>
       <p className="mt-3 max-w-2xl leading-7 text-[#42554a]">Lite includes classes and study support. Pro and Pro Max also include JAMB past questions. Pay securely with Bachs to activate your plan.</p>
-      <p className="mt-3 rounded-xl border border-[#e9d39b] bg-[#fff8e8] p-4 text-sm text-[#744700]">JAMB Past Questions is currently under maintenance. Pro access will be available when practice reopens.</p>
       {cancelled && <p role="status" className="mt-4 rounded-xl bg-white p-4 text-sm text-[#42554a]">Checkout was closed. Your plan will only change after payment is confirmed. You can resume checkout below.</p>}
       {subscription && <section className="mt-6 rounded-2xl border border-[#dbe4dc] bg-white p-5" aria-label="Current subscription">
         <p className="text-xs font-bold uppercase tracking-widest text-[#607167]">Your current access</p>
@@ -75,7 +87,7 @@ export default function BillingClient({ initialPlan, cancelled }: { initialPlan:
         {subscription.accountType === "premium" && subscription.expiresAt && <p className="mt-1 text-sm text-[#42554a]">Active until {formatExpiry(subscription.expiresAt)}</p>}
         <p className="mt-1 text-sm text-[#42554a]">{subscription.hasProAccess ? "Includes Pro access to JAMB past questions." : "JAMB past questions require an active Pro or Pro Max plan."}</p>
       </section>}
-      {error && <div role="alert" className="mt-6 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">{error}{!plans.length && <button onClick={() => void load()} className="ml-3 font-bold underline">Retry</button>}</div>}
+      {error && <div role="alert" className="mt-6 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">{error}{!plans.length && <button onClick={() => void load()} className="ml-3 font-bold underline">Retry</button>}<p className="mt-2"><a href={`${supportWhatsappUrl}?text=${encodeURIComponent(`Hello BJOT Support, I need help subscribing${selected ? ` to ${selected.track} ${selected.name}` : ''}. Secure checkout did not open. Please help me complete my subscription.`)}`} target="_blank" rel="noopener noreferrer" className="font-bold underline">Contact BJOT support for payment help</a></p></div>}
       {loading ? <p role="status" className="mt-8 flex items-center gap-2"><Loader2 className="animate-spin" size={18} />Loading plans…</p> : <>
         {!!plans.length && <>
           <fieldset className="mt-8" disabled={busy}><legend className="text-sm font-bold">Department</legend><div className="mt-3 flex flex-wrap gap-3">{["Science", "Art & Commercial"].map((item) => <button key={item} type="button" aria-pressed={track === item} onClick={() => { setTrack(item); setSelectedId(""); }} className={`rounded-full border px-5 py-2 text-sm font-bold ${track === item ? "border-[#0f3d2c] bg-[#0f3d2c] text-white" : "border-[#dbe4dc] bg-white"}`}>{item}</button>)}</div></fieldset>

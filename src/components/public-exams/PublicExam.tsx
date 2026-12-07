@@ -8,13 +8,14 @@ import PublicHeader from "@/components/PublicHeader";
 import type { CbtQuestion, CbtQuestionSet } from "@/components/cbt/types";
 import { useCallback, useEffect, useRef, useState } from "react";
 import MockSubjectSelection from '@/components/MockSubjectSelection';
+import ExamInstructions from '@/components/ExamInstructions';
 import { validRegistrationCombination } from '@/lib/registration-subjects';
 import { watchExamFocus } from '@/lib/exam-focus';
 import ExamErrorDialog from './ExamErrorDialog';
 
 type Result = ExamResult;
 type Mode = "mock" | "topic";
-type Mock = { id: string; title: string; questionSetIds: string[]; questionCount: number; durationSeconds: number; multipleAttempts: boolean; looseFocus: boolean; studentSelectsSubjects?: boolean; compulsoryQuestionSetId?: string };
+type Mock = { id: string; title: string; instructions?: string; displayCalculator: boolean; questionSetIds: string[]; questionCount: number; durationSeconds: number; multipleAttempts: boolean; looseFocus: boolean; studentSelectsSubjects?: boolean; compulsoryQuestionSetId?: string };
 type MockResponse = {
   session: {
     id: string;
@@ -83,6 +84,7 @@ export default function PublicExam({
   const [error, setError] = useState("");
   const [settings, setSettings] = useState({ multipleAttempts: false, looseFocus: false, displayCalculator: false });
   const [showCalculator, setShowCalculator] = useState(false);
+  const [instructionsAccepted, setInstructionsAccepted] = useState(false);
   const topicStartedAt = useRef(0);
   const topicTimeTaken = useRef<number | null>(null);
   const [showSubmitConfirmation, setShowSubmitConfirmation] = useState(false);
@@ -224,6 +226,10 @@ export default function PublicExam({
     if (busy || loading) return;
     setError("");
     if (mode === "mock") {
+      if (!instructionsAccepted) {
+        setError("Read and accept the instructions and rules before starting.");
+        return;
+      }
       if (
         !name.trim() ||
         !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()) ||
@@ -369,6 +375,7 @@ export default function PublicExam({
                       aria-pressed={selectedMockId === mock.id}
                       onClick={() => {
                         setSelectedMockId(mock.id);
+                        setInstructionsAccepted(false);
                         setSelected(mock.studentSelectsSubjects ? (mock.compulsoryQuestionSetId ? [mock.compulsoryQuestionSetId] : []) : mock.questionSetIds);
                       }}
                       className={`rounded-lg border p-4 text-left text-sm ${selectedMockId === mock.id ? "border-[#0d3b2e] bg-[#edf7f0]" : "border-[#dce5df]"}`}
@@ -385,10 +392,9 @@ export default function PublicExam({
                 </div>
                 {selectedMock?.studentSelectsSubjects && <MockSubjectSelection subjects={selectableSubjects.map((set) => ({ id: set._id, title: set.title }))} selectedIds={selected} englishId={selectedMock.compulsoryQuestionSetId} disabled={busy}
                   onToggle={(id) => setSelected((current) => id === selectedMock.compulsoryQuestionSetId ? current : current.includes(id) ? current.filter((value) => value !== id) : current.length < 4 ? [...current, id] : current)} />}
-                {selectedMock && <p className="mt-4 rounded-lg bg-[#edf3ef] p-4 text-sm text-[#293830]">
-                  {selectedMock.multipleAttempts ? "Retakes are allowed." : "Only one attempt per device and email is allowed for this mock."}{" "}
-                  {selectedMock.looseFocus ? "You may switch tabs or windows." : "Switching tabs or windows will submit your exam immediately."}
-                </p>}
+                {selectedMock && <ExamInstructions instructions={selectedMock.instructions} durationSeconds={selectedMock.durationSeconds}
+                  looseFocus={selectedMock.looseFocus} displayCalculator={selectedMock.displayCalculator} multipleAttempts={selectedMock.multipleAttempts}
+                  publicMock accepted={instructionsAccepted} onAccept={setInstructionsAccepted} disabled={busy} />}
               </>
             )}
             {mode === "topic" && topicData && (
@@ -404,7 +410,7 @@ export default function PublicExam({
                 busy ||
                 loading ||
                 (mode === "mock"
-                  ? !selectedMockId || !validSubjects
+                  ? !selectedMockId || !validSubjects || !instructionsAccepted
                   : !topicData)
               }
               onClick={() => void start()}

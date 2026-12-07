@@ -13,9 +13,10 @@ const compiled = ts.transpileModule(readFileSync(new URL('../src/app/jamb-past-q
 const subjects = ['Use of English', 'Physics', 'Chemistry', 'Biology'].map((title, index) => ({ _id: `subject-${index}`, title }));
 const papers = subjects.map((subject) => ({ id: `paper-${subject._id}`, year: 2024, subjectId: subject._id, subjectTitle: subject.title, questionCount: 40, durationSeconds: 7200 }));
 
-function setup({ mode = 'multi-subject', selected = [], availablePapers = papers, attempt = null } = {}) {
-  const states = [{ years: [2024], subjects, papers: availablePapers }, [], 2024, selected, mode, attempt, null, {}, 0, 0, false, '', false];
-  const refs = attempt ? [{ current: attempt }, { current: {} }] : [];
+function setup({ mode = 'multi-subject', selected = [], availablePapers = papers, attempt = null, seconds = null } = {}) {
+  const states = [{ years: [2024], subjects, papers: availablePapers }, [], 2024, selected, mode, attempt, null, {}, 0, 0, false, '', false, mode === 'single-subject' ? 30 : 120, seconds];
+  const refs = [{ current: seconds === null ? null : Date.now() + seconds * 1000 }, { current: false }, { current: attempt }, { current: {} }];
+  const effects = [];
   const calls = [];
   let next = 0, nextRef = 0;
   const exports = {};
@@ -29,7 +30,7 @@ function setup({ mode = 'multi-subject', selected = [], availablePapers = papers
     if (name === 'react') return { ...React,
       useState() { const index = next++; return [states[index], (value) => { states[index] = typeof value === 'function' ? value(states[index]) : value; }]; },
       useRef(value) { const index = nextRef++; return refs[index] ||= { current: value }; },
-      useEffect() {}, useCallback: (callback) => callback,
+      useEffect(callback) { effects.push(callback); }, useCallback: (callback) => callback,
     };
     if (name.includes('ExamWorkspace')) return { default: workspace };
     if (name.includes('SimulatorHeader')) return { default: header };
@@ -40,7 +41,7 @@ function setup({ mode = 'multi-subject', selected = [], availablePapers = papers
     return require(name);
   }, exports, fetcher);
   function render() { next = 0; nextRef = 0; return exports.default(); }
-  return { render, states, calls, workspace, header };
+  return { render, states, calls, workspace, header, effects };
 }
 function nodes(tree, predicate) {
   if (Array.isArray(tree)) return tree.flatMap((node) => nodes(node, predicate));
@@ -49,7 +50,7 @@ function nodes(tree, predicate) {
 }
 const button = (tree, text) => nodes(tree, (node) => node.type === 'button' && node.props.children === text)[0];
 
-test('students can switch to one published non-English subject and start untimed practice', async () => {
+test('students can switch to one published non-English subject and configure and start timed practice', async () => {
   const screen = setup({ selected: ['subject-0', 'subject-1', 'subject-2', 'subject-3'], availablePapers: [papers[1]] });
   const mode = nodes(screen.render(), (node) => node.type === 'input' && node.props.value === 'single-subject')[0];
   mode.props.onChange();
@@ -63,12 +64,13 @@ test('students can switch to one published non-English subject and start untimed
   const start = button(tree, 'Start single-subject practice');
   assert.equal(start.props.disabled, false);
   const html = renderToStaticMarkup(tree);
-  assert.match(html, /There is no timer/);
+  assert.match(html, /Timer \(minutes\)/);
+  assert.match(html, /Choose 1–30 minutes/);
   assert.doesNotMatch(html, /compulsory|A four-subject attempt is unavailable|Start timed practice/);
   await start.props.onClick();
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(screen.calls[0].url, '/api/past-questions/attempts');
-  assert.deepEqual(JSON.parse(screen.calls[0].options.body), { year: 2024, mode: 'single-subject', subjectIds: ['subject-1'] });
+  assert.deepEqual(JSON.parse(screen.calls[0].options.body), { year: 2024, mode: 'single-subject', subjectIds: ['subject-1'], durationSeconds: 1800 });
   assert.equal(screen.states[5].id, 'new-attempt');
 });
 
@@ -81,18 +83,43 @@ test('four-subject practice still requires English and clears the selection when
   assert.equal(button(screen.render(), 'Start four-subject practice').props.disabled, false);
 });
 
-test('an active past-question workspace has no countdown and accepts answers after old deadlines', async () => {
-  const attempt = { id: 'saved-attempt', year: 2024, papers: [papers[1]], startedAt: '2000-01-01T00:00:00Z', expiresAt: '2000-01-01T02:00:00Z',
+test('an active workspace displays its countdown and stops accepting answers at expiry', async () => {
+  const attempt = { id: 'saved-attempt', year: 2024, papers: [papers[1]],
     questionsBySet: { 'subject-1': [{ _id: 'question', options: ['A', 'B'], question: 'Example' }] }, totalQuestions: 1, answers: {} };
-  const screen = setup({ mode: 'single-subject', attempt });
+  const screen = setup({ mode: 'single-subject', attempt, seconds: 0 });
   const tree = screen.render();
-  const header = nodes(tree, (node) => node.type === screen.header)[0];
-  assert.equal(header.props.timer, undefined);
-  const workspace = nodes(tree, (node) => node.type === screen.workspace)[0];
-  workspace.props.onAnswer('A');
+  assert.equal(nodes(tree, (node) => node.type === screen.header)[0].props.timer, '0:00');
+  nodes(tree, (node) => node.type === screen.workspace)[0].props.onAnswer('A');
   await new Promise((resolve) => setImmediate(resolve));
-  assert.equal(screen.calls[0].url, '/api/past-questions/attempts/saved-attempt/answers');
-  assert.deepEqual(JSON.parse(screen.calls[0].options.body), { answers: { question: 'A' } });
-  assert.equal(workspace.props.selectedIds.length, 1);
-  assert.match(renderToStaticMarkup(tree), /Untimed practice/);
+  assert.equal(screen.calls.length, 0);
+  assert.match(renderToStaticMarkup(tree), /Time is up/);
+});
+
+test('invalid durations disable start and a custom duration is sent to the API', async () => {
+  const screen = setup({ mode: 'single-subject', selected: ['subject-1'] });
+  const input = nodes(screen.render(), (node) => node.props?.id === 'practice-duration')[0];
+  assert.equal(input.props.max, 30);
+  for (const value of ['0', '31', '1.5', '']) {
+    input.props.onChange({ target: { value } });
+    assert.equal(button(screen.render(), 'Start single-subject practice').props.disabled, true);
+  }
+  input.props.onChange({ target: { value: '15' } });
+  await button(screen.render(), 'Start single-subject practice').props.onClick();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(JSON.parse(screen.calls[0].options.body).durationSeconds, 900);
+});
+
+test('expiry submits once without asking for confirmation', async () => {
+  const attempt = { id: 'saved-attempt', year: 2024, papers: [papers[1]], questionsBySet: {}, totalQuestions: 1, answers: {} };
+  const screen = setup({ attempt, seconds: 0 });
+  screen.render();
+  const previous = global.window;
+  global.window = { setInterval: () => 1, clearInterval() {}, confirm() { throw new Error('Auto-submit must not ask for confirmation'); } };
+  try {
+    const stop = screen.effects[1]();
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(screen.calls.length, 1);
+    assert.equal(screen.calls[0].url, '/api/past-questions/attempts/saved-attempt/submit');
+    stop();
+  } finally { global.window = previous; }
 });

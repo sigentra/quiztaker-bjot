@@ -23,7 +23,7 @@ async function forward(request: NextRequest, context: Context) {
       headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
       body: request.method === "POST" ? await request.text() : undefined,
       cache: "no-store",
-      signal: AbortSignal.timeout(30000),
+      signal: AbortSignal.timeout(40000),
     });
     const result = NextResponse.json(await response.json(), {
       status: response.status,
