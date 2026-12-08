@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { studentApi } from '../../lib/api/attendance-client';
 import { SessionWithAttendanceStatus } from '../../types/global';
@@ -27,48 +27,72 @@ export default function TodaysClassesClient({
   const [error, setError] = useState(initialError || '');
   const [successMessage, setSuccessMessage] = useState('');
   const [markingAttendance, setMarkingAttendance] = useState<string | null>(null);
+  const refreshing = useRef(false);
+  const marking = useRef(false);
+  const markVersion = useRef(0);
 
   const loadTodaysClasses = useCallback(async () => {
+    if (refreshing.current || marking.current) return;
+    refreshing.current = true;
+    const version = markVersion.current;
     setIsLoading(true);
     setError('');
     try {
       const response = await studentApi.getTodaysClasses();
-      setClasses(response?.classes || []);
+      if (version === markVersion.current) setClasses(response?.classes || []);
     } catch (err: any) {
       setError(err.message || 'Failed to load classes');
     } finally {
+      refreshing.current = false;
       setIsLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    const interval = setInterval(() => void loadTodaysClasses(), 30000);
-    return () => clearInterval(interval);
+    // Spread the class-wide refreshes and avoid polling hidden browser tabs.
+    let timer: ReturnType<typeof setTimeout>;
+    let cancelled = false;
+    const schedule = () => {
+      timer = setTimeout(async () => {
+        if (!document.hidden) await loadTodaysClasses();
+        if (!cancelled) schedule();
+      }, 30000 + Math.random() * 15000);
+    };
+    schedule();
+    return () => { cancelled = true; clearTimeout(timer); };
   }, [loadTodaysClasses]);
 
   useEffect(() => {
     const deadlines = classes
       .filter((session) => session.status === 'scheduled' || session.status === 'ongoing')
       .map((session) => Date.parse(session.autoClosesAt || session.expiresAt || ''))
-      .filter(Number.isFinite);
+      .filter((deadline) => Number.isFinite(deadline) && deadline > Date.now());
     if (!deadlines.length) return;
     const timer = setTimeout(() => void loadTodaysClasses(), Math.max(0, Math.min(...deadlines) - Date.now()) + 100);
     return () => clearTimeout(timer);
   }, [classes, loadTodaysClasses]);
 
   const handleMarkAttendance = async (sessionId: string) => {
+    if (marking.current) return;
+    marking.current = true;
+    markVersion.current++;
     setMarkingAttendance(sessionId);
     setError('');
     setSuccessMessage('');
 
     try {
-      await studentApi.markAttendance(sessionId);
+      const record = await studentApi.markAttendance(sessionId);
+      setClasses((items) => items.map((session) => session._id === sessionId ? {
+        ...session, attendanceMarked: true, attendanceStatus: record.status,
+        markedAt: record.markedAt, isLate: record.isLate,
+        presentCount: session.presentCount + 1, absentCount: Math.max(0, session.absentCount - 1),
+      } : session));
       setSuccessMessage('Attendance marked successfully!');
-      loadTodaysClasses();
       setTimeout(() => setSuccessMessage(''), 3000);
     } catch (err: any) {
       setError(err.message || 'Failed to mark attendance');
     } finally {
+      marking.current = false;
       setMarkingAttendance(null);
     }
   };
@@ -268,7 +292,7 @@ export default function TodaysClassesClient({
       )}
 
       {/* Classes List */}
-      {isLoading ? (
+      {isLoading && !classes.length ? (
         <div className="flex flex-col items-center justify-center py-12">
           <div className="animate-spin rounded-full h-10 w-10 sm:h-12 sm:w-12 border-b-2 border-blue-600 mb-4"></div>
           <p className="text-gray-600 text-sm sm:text-base">Loading your classes...</p>

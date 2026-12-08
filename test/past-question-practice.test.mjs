@@ -95,6 +95,18 @@ test('an active workspace displays its countdown and stops accepting answers at 
   assert.match(renderToStaticMarkup(tree), /Time is up/);
 });
 
+test('both past-question practice modes expose the calculator toggle during an attempt', () => {
+  for (const mode of ['single-subject', 'multi-subject']) {
+    const attempt = { id: 'saved-attempt', year: 2024, papers: mode === 'single-subject' ? [papers[1]] : papers,
+      questionsBySet: {}, totalQuestions: 1, answers: {} };
+    const screen = setup({ mode, attempt });
+    const header = nodes(screen.render(), node => node.type === screen.header)[0];
+    assert.equal(header.props.showCalculator, false);
+    header.props.onCalculatorToggle();
+    assert.equal(nodes(screen.render(), node => node.type === screen.header)[0].props.showCalculator, true);
+  }
+});
+
 test('invalid durations disable start and a custom duration is sent to the API', async () => {
   const screen = setup({ mode: 'single-subject', selected: ['subject-1'] });
   const input = nodes(screen.render(), (node) => node.props?.id === 'practice-duration')[0];

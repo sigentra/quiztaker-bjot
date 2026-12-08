@@ -10,6 +10,7 @@ export default function GamePlay({ sessionId }: { sessionId: string }) {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [previewing, setPreviewing] = useState(false);
   const [answer, setAnswer] = useState("");
   const [wager, setWager] = useState("10");
   const [remaining, setRemaining] = useState<number | null>(null);
@@ -17,12 +18,16 @@ export default function GamePlay({ sessionId }: { sessionId: string }) {
   const timeOffset = useRef(0);
   const inFlight = useRef(false);
   const deadlineChecked = useRef(false);
+  const displayedQuestion = useRef<string | undefined>(undefined);
   const accept = useCallback((next: GameResponse) => {
     if (!next.session || !next.serverTime)
       throw new Error("Invalid game response. Please reload.");
     timeOffset.current = new Date(next.serverTime).getTime() - Date.now();
     setData(next);
-    setAnswer("");
+    // Keep a selection made on the preloaded question while the previous answer
+    // was being saved. A rejected/changed question resets that selection.
+    if (displayedQuestion.current !== next.session.question?._id) setAnswer("");
+    displayedQuestion.current = next.session.question?._id;
     setWager((value) =>
       String(
         Math.max(1, Math.min(Number(value) || 10, next.session.currentScore)),
@@ -33,7 +38,11 @@ export default function GamePlay({ sessionId }: { sessionId: string }) {
     setLoading(true);
     setError("");
     try {
-      accept(await gameRequest<GameResponse>(`sessions/${sessionId}`));
+      let next = await gameRequest<GameResponse>(`sessions/${sessionId}?prepare=true`);
+      if (next.session.gameType === "time-attack" && next.session.status === "active" && !next.session.expiresAt) {
+        next = await gameRequest<GameResponse>(`sessions/${sessionId}/ready`, {});
+      }
+      accept(next);
     } catch (error) {
       setError(error instanceof Error ? error.message : "Unable to load round");
     } finally {
@@ -45,6 +54,14 @@ export default function GamePlay({ sessionId }: { sessionId: string }) {
   }, [load]);
   const session = data?.session;
   const active = session?.status === "active";
+  useEffect(() => {
+    for (const question of session?.upcomingQuestions || []) {
+      if (question.diagram) {
+        const image = new Image();
+        image.src = question.diagram;
+      }
+    }
+  }, [session?.upcomingQuestions]);
   useEffect(() => {
     if (!active || !session?.expiresAt) return;
     const deadline = new Date(session.expiresAt).getTime();
@@ -68,6 +85,18 @@ export default function GamePlay({ sessionId }: { sessionId: string }) {
     inFlight.current = true;
     setBusy(true);
     setError("");
+    const previous = data;
+    const submittedAnswer = answer;
+    const upcoming = session.upcomingQuestions || [];
+    if (previous && action === "answer" && session.gameType === "time-attack" && upcoming.length) {
+      displayedQuestion.current = upcoming[0]._id;
+      setData({ ...previous, feedback: undefined, session: {
+        ...session, question: upcoming[0], upcomingQuestions: upcoming.slice(1),
+        questionsAnswered: session.questionsAnswered + 1,
+      } });
+      setAnswer("");
+      setPreviewing(true);
+    }
     try {
       accept(
         await gameRequest<GameResponse>(
@@ -85,12 +114,16 @@ export default function GamePlay({ sessionId }: { sessionId: string }) {
       );
       setConfirmQuit(false);
     } catch (error) {
+      setData(previous);
+      displayedQuestion.current = previous?.session.question?._id;
+      setAnswer(submittedAnswer);
       setError(
         error instanceof Error ? error.message : "Unable to save answer",
       );
     } finally {
       inFlight.current = false;
       setBusy(false);
+      setPreviewing(false);
     }
   }
   const game = session ? getGameConfig(session.gameType) : null;
@@ -142,7 +175,7 @@ export default function GamePlay({ sessionId }: { sessionId: string }) {
                   }
                 >
                   {remaining === null
-                    ? "2:00"
+                    ? "0:30"
                     : `${Math.floor(remaining / 60)}:${String(remaining % 60).padStart(2, "0")}`}
                 </strong>
               )}
@@ -168,8 +201,8 @@ export default function GamePlay({ sessionId }: { sessionId: string }) {
                   </p>
                 )}
                 {/* Question diagrams use administrator-provided URLs, including external hosts. */}
-                {/* eslint-disable-next-line @next/next/no-img-element */}
                 {question.diagram && (
+                  // eslint-disable-next-line @next/next/no-img-element
                   <img
                     src={question.diagram}
                     alt={question.diagramAlt || "Question diagram"}
@@ -183,7 +216,7 @@ export default function GamePlay({ sessionId }: { sessionId: string }) {
                   {question.options.map((option, index) => (
                     <button
                       key={`${question._id}-${index}`}
-                      disabled={busy || remaining === 0}
+                      disabled={(busy && !previewing) || remaining === 0}
                       aria-pressed={answer === option}
                       onClick={() => setAnswer(option)}
                       className={`rounded-lg border p-4 text-left disabled:opacity-60 ${answer === option ? "border-[#15513e] bg-[#e5f0eb]" : "border-gray-200 hover:bg-gray-50"}`}

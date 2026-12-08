@@ -8,9 +8,10 @@ import {
   Loader2,
   ShieldCheck,
 } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { billingReturn, billingAuthLink } from "@/lib/billing";
 import PortalLogo from "@/components/PortalLogo";
+import ResendAccessCodeDialog from "@/components/auth/ResendAccessCodeDialog";
 
 export default function Login() {
   const backendUrl =
@@ -18,6 +19,8 @@ export default function Login() {
   const [accessCode, setAccessCode] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState("");
+  const [resendOpen, setResendOpen] = useState(false);
+  const resendTrigger = useRef<HTMLButtonElement>(null);
 
   const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -151,7 +154,10 @@ export default function Login() {
                 />
               </div>
               <div className="mt-3 flex items-center justify-between gap-3 text-sm text-[#65706a]">
-                
+                <button ref={resendTrigger} type="button" onClick={() => setResendOpen(true)} disabled={isLoading} aria-haspopup="dialog"
+                  className="font-bold text-[#a76000] underline-offset-4 hover:underline disabled:opacity-60">
+                  Resend access code
+                </button>
                 <span className="font-bold">{accessCode.trim().length} / 9</span>
               </div>
               {error && (
@@ -230,6 +236,7 @@ export default function Login() {
           </span>
         </div> */}
       </section>
+      {resendOpen && <ResendAccessCodeDialog onClose={() => { setResendOpen(false); resendTrigger.current?.focus(); }} />}
     </main>
   );
 }

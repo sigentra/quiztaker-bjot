@@ -1,13 +1,14 @@
 # Games and weekly rankings
 
-The portal uses `/api/games/*` as an authenticated, uncached proxy to the backend's shared games router. Deploy both `quiztaker-bjot` and `bjot-backend` for this feature. No database migration is required: sessions, used questions, and answer history use the existing PostgreSQL tables.
+The portal uses `/api/games/*` as an authenticated, uncached proxy to the backend's shared games router. Apply the backend migration `20261208000000_game_question_queue` before deploying `bjot-backend`, then deploy `quiztaker-bjot`. It adds the persisted question queue and timer start timestamp. Existing rounds keep their original start timestamp; all active Time Attack rounds use the 30-second limit after rollout.
 
 ## Rules
 
-- Time Attack: 120 seconds from server-side creation; 10 points per correct answer, 0 for a wrong answer. Timer expiry or exhausting the subject's questions finishes the round.
+- Time Attack: 30 seconds, starting when the browser acknowledges that the initial questions have loaded through `POST /sessions/:id/ready`. Loading and navigating to the round do not consume the clock. A ready retry or refresh never restarts it. Each correct answer earns 10 points, with 0 for a wrong answer. Timer expiry or exhausting the subject's questions finishes the round.
 - Sudden Death: 10 points per correct answer; the first wrong answer ends the round. Exhausting the questions also finishes the round.
 - Scholar's Wager: starts at 100 points. Wager an integer from 1 to the current balance. Correct answers add the wager; incorrect answers subtract it. Reaching 1,000 points wins; reaching zero loses; exhausting the questions finishes the round.
-- Only active subjects with unarchived multiple-choice questions are offered. Questions are served one at a time, ordered by their configured order and ID, and are not repeated within a round.
+- Only active subjects with unarchived multiple-choice questions are offered. Each round persists its own shuffled question order, which survives refreshes and server changes without repeating questions. Responses include the current question and up to five upcoming questions without answer keys. Questions archived after a round starts are skipped.
+- Time Attack displays the preloaded next question immediately after submission so students can read and select while the previous answer saves. Submitting the next answer waits for server confirmation. A failed save restores the previous question for retry. Other games wait for the scoring result because it may end the round or change the allowed wager. Upcoming diagrams are prefetched.
 - Starting a game resumes the player's active round for that game, even if a different subject was selected. History can also resume a round.
 - Quitting ends a round without a ranked score. A completed round must have at least one answered question to qualify.
 

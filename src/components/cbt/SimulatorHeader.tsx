@@ -54,6 +54,8 @@ export default function SimulatorHeader({
             {onCalculatorToggle && (
               <button
                 onClick={onCalculatorToggle}
+                aria-label="Calculator"
+                aria-pressed={showCalculator}
                 className={`inline-flex items-center gap-2 rounded-md border px-3 py-2 text-xs font-bold transition ${
                   showCalculator
                     ? "border-[#0d3b2e] bg-[#0d3b2e] text-white"
@@ -61,7 +63,7 @@ export default function SimulatorHeader({
                 }`}
               >
                 <Calculator size={15} />
-                <span className="hidden sm:inline">Calculator</span>
+                <span>Calculator</span>
               </button>
             )}
             <button

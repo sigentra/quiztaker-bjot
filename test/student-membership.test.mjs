@@ -39,16 +39,15 @@ test('premium page checks use only the lightweight subscription request', async 
     assert.equal(options.cache, 'no-store');
     return Response.json({ success: true, subscription: subscription() });
   });
-  for (const path of ['/study-hub', '/assigned-quiz/mock-1', '/schedule', '/api/attendance/history']) {
+  for (const path of ['/study-hub', '/assigned-quiz/mock-1', '/schedule']) {
     assert.equal((await proxy(request(path))).headers.get('x-middleware-next'), '1');
   }
-  assert.equal(calls.length, 4);
+  assert.equal(calls.length, 3);
 });
 
 test('regular or expired access stays restricted while Lite and legacy premium retain their features', async () => {
   const regular = withSubscription(subscription('regular'));
   assert.equal((await regular(request('/study-hub'))).headers.get('location'), 'https://students.example/dashboard?premium=required');
-  assert.equal((await regular(request('/api/attendance/history'))).status, 403);
   for (const level of ['lite', null]) {
     const premium = withSubscription(subscription('premium', level));
     assert.equal((await premium(request('/study-hub'))).headers.get('x-middleware-next'), '1');
@@ -73,7 +72,14 @@ test('failed or malformed membership checks do not claim a student needs to upgr
   ]) {
     const proxy = loadProxy(fetcher);
     assert.equal((await proxy(request('/study-hub'))).headers.get('location'), 'https://students.example/dashboard');
-    assert.equal((await proxy(request('/api/attendance/history'))).status, 503);
+  }
+});
+
+test('attendance APIs rely on backend authorization without a duplicate membership round trip', async () => {
+  const proxy = loadProxy(() => assert.fail('Attendance must not fetch a second membership check'));
+  for (const path of ['/api/attendance/history', '/api/attendance/classes', '/api/attendance/session/session-1']) {
+    assert.equal((await proxy(request(path))).headers.get('x-middleware-next'), '1');
+    assert.equal((await proxy(request(path, false))).status, 401);
   }
 });
 

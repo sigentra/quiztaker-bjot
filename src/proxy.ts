@@ -9,7 +9,14 @@ export async function proxy(request: NextRequest) {
   const premiumPage = premiumRoutes.some((route) => pathname === route || pathname.startsWith(`${route}/`))
   const proPage = pathname === "/jamb-past-questions" || pathname.startsWith("/jamb-past-questions/")
   const premiumApi = pathname === '/api/attendance' || pathname.startsWith('/api/attendance/')
-  if (isAuthenticated && (premiumPage || premiumApi || proPage)) {
+  // Attendance handlers forward the token to the backend, which checks current
+  // membership on every request. A second subscription fetch here doubled the
+  // backend traffic for every check-in and background refresh.
+  if (premiumApi) {
+    if (!isAuthenticated) return NextResponse.json({ message: 'Please sign in again' }, { status: 401 })
+    return NextResponse.next()
+  }
+  if (isAuthenticated && (premiumPage || proPage)) {
     try {
       const response = await fetch(`${(process.env.BACKEND_URL || 'http://localhost:5004/api').replace(/\/$/, '')}/payments/subscription`, {
         headers: { Authorization: `Bearer ${token}` }, cache: 'no-store',
@@ -21,11 +28,9 @@ export async function proxy(request: NextRequest) {
         return NextResponse.redirect(new URL('/dashboard?pro=required', request.url))
       }
       if (data.subscription.accountType !== 'premium') {
-        if (premiumApi) return NextResponse.json({ error: 'Subscribe to the premium class to access this feature' }, { status: 403 })
         return NextResponse.redirect(new URL('/dashboard?premium=required', request.url))
       }
     } catch {
-      if (premiumApi) return NextResponse.json({ error: 'Unable to verify membership' }, { status: 503 })
       return NextResponse.redirect(new URL('/dashboard', request.url))
     }
   }
