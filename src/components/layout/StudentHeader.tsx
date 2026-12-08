@@ -83,6 +83,7 @@ export function StudentHeader({
     <header className={styles.header}>
       <div className={styles.headerInner}>
         <Link
+          prefetch={false}
           href="/dashboard"
           className={styles.brand}
           aria-label="BJOT student dashboard"
@@ -103,6 +104,7 @@ export function StudentHeader({
             const Icon = item.Icon;
             return (
               <Link
+                prefetch={false}
                 key={item.href}
                 href={item.href}
                 className={active ? styles.navActive : undefined}
@@ -119,6 +121,7 @@ export function StudentHeader({
         </nav>
         <div className={styles.headerRight}>
           <Link
+            prefetch={false}
             href="/leaderboard"
             className={styles.weeklyBadge}
             aria-label={
@@ -133,6 +136,7 @@ export function StudentHeader({
               : "Weekly rankings"}
           </Link>
           <Link
+            prefetch={false}
             href="/dashboard"
             className={styles.profile}
             aria-label={`${name}, student dashboard`}

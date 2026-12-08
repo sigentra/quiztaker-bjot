@@ -143,6 +143,7 @@ function LearningCard({
         </button>
       ) : (
         <Link
+          prefetch={false}
           href={href}
           className="mt-auto flex items-center justify-between rounded-md bg-[#edf3ef] px-3 py-2 text-[0.7596875rem] font-bold text-[#113c2e] transition group-hover:bg-[#dcebe1]"
         >
@@ -375,6 +376,7 @@ export default function QuizTakerDashboard() {
                 {premiumMessage}
               </p>
               <Link
+                prefetch={false}
                 href="/billing"
                 className="mt-6 block w-full text-center rounded-lg bg-[#0d3b2e] px-4 py-3 text-sm font-bold text-white transition hover:bg-[#15513e] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#15513e]"
               >
@@ -391,7 +393,7 @@ export default function QuizTakerDashboard() {
               </h1>
             </div>
             <div className="flex flex-wrap items-center gap-3">
-              <Link href="/billing" className="rounded-lg bg-[#0d3b2e] px-4 py-2 text-sm font-bold text-white">{accountType === null ? "View plans" : accountType === "premium" ? "Manage plan" : "Upgrade to premium"}</Link>
+              <Link prefetch={false} href="/billing" className="rounded-lg bg-[#0d3b2e] px-4 py-2 text-sm font-bold text-white">{accountType === null ? "View plans" : accountType === "premium" ? "Manage plan" : "Upgrade to premium"}</Link>
               <DashboardLogoutButton />
             </div>
           </div>
@@ -445,6 +447,7 @@ export default function QuizTakerDashboard() {
                   </p>
                 </div>
                 <Link
+                  prefetch={false}
                   href="/cbt-simulator"
                   className="inline-flex shrink-0 items-center justify-center gap-2 rounded-md bg-[#0d3b2e] px-4 py-2.5 text-[0.82875rem] font-bold text-white transition hover:bg-[#14513c]"
                 >
@@ -704,6 +707,7 @@ export default function QuizTakerDashboard() {
                         </span>
                         {submission.type === "study" ? (
                           <Link
+                            prefetch={false}
                             href={`/study-hub/attempts/${submission.id}`}
                             className="rounded-md border border-[#c9d8cf] px-2.5 py-1.5 text-[0.690625rem] font-bold text-[#15513e] hover:bg-[#edf3ef]"
                           >
@@ -867,6 +871,7 @@ export default function QuizTakerDashboard() {
                       : "One full mock will give you a clearer score projection and reveal where to focus next."}
                   </p>
                   <Link
+                    prefetch={false}
                     href={
                       focusTopic
                         ? `/study-hub/${focusTopic.id}`
