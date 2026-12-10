@@ -14,27 +14,31 @@ import PortalLogo from "@/components/PortalLogo";
 import ResendAccessCodeDialog from "@/components/auth/ResendAccessCodeDialog";
 
 export default function Login() {
-  const backendUrl =
-    process.env.BACKEND_URL || "https://bjot-backend.vercel.app/api";
   const [accessCode, setAccessCode] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState("");
   const [resendOpen, setResendOpen] = useState(false);
   const resendTrigger = useRef<HTMLButtonElement>(null);
+  const submitting = useRef(false);
 
   const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (accessCode.trim().length !== 9) {
+    if (submitting.current) return;
+    if (!/^[A-Z0-9]{9}$/.test(accessCode.trim().toUpperCase())) {
       setError("Enter your 9-character student access code.");
       return;
     }
+    submitting.current = true;
     setIsLoading(true);
     setError("");
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 25000);
     try {
-      const response = await fetch(`${backendUrl}/auth/quiztaker/login`, {
+      const response = await fetch("/api/auth/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ accessCode: accessCode.trim() }),
+        body: JSON.stringify({ accessCode: accessCode.trim().toUpperCase() }),
+        credentials: "same-origin", cache: "no-store", signal: controller.signal,
       });
       const data = await response.json();
       if (!response.ok || !data.success) {
@@ -44,22 +48,22 @@ export default function Login() {
         );
         return;
       }
-      const cookieResponse = await fetch("/api/auth/set-cookie", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ token: data.token }),
-      });
-      if (!cookieResponse.ok) throw new Error("Unable to secure your session.");
-      localStorage.setItem("quizTaker", data.quizTaker.id);
-      localStorage.setItem("quizTakerEmail", data.quizTaker.email);
+      // These values only personalize the UI. Storage restrictions must not
+      // block an authenticated session whose HTTP-only cookie is already set.
+      try {
+        localStorage.setItem("quizTaker", data.quizTaker.id);
+        localStorage.setItem("quizTakerEmail", data.quizTaker.email);
+      } catch { /* Login also works when browser storage is unavailable. */ }
       window.location.assign(billingReturn(new URLSearchParams(window.location.search).get("next")) || "/dashboard");
     } catch (caughtError) {
       setError(
-        caughtError instanceof Error
-          ? caughtError.message
-          : "An unexpected error occurred. Please try again.",
+        caughtError instanceof Error && ["AbortError", "TimeoutError"].includes(caughtError.name)
+          ? "Sign-in is taking longer than expected. Please try again."
+          : "Unable to connect to BJOT. Check your internet connection and try again.",
       );
     } finally {
+      clearTimeout(timeout);
+      submitting.current = false;
       setIsLoading(false);
     }
   };
