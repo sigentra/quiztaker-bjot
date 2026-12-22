@@ -55,7 +55,7 @@ export default function GameStart({ gameId }: { gameId: GameId }) {
           {gameRules[gameId]}
         </p>
         <p className="mt-3 text-sm text-[#efb948]">
-          Your best completed score counts this week. Rankings reset Monday,
+          Every completed attempt adds to your weekly total. Rankings reset Monday,
           00:00 WAT. Quit rounds do not count.
         </p>
       </section>

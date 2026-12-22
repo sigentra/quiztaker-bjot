@@ -10,7 +10,7 @@ const gameModes = [
   {
     title: 'Time Attack',
     description: 'Race the clock through quick questions. Build accuracy while keeping your pace high.',
-    detail: 'Fast rounds',
+    detail: '60-second rounds',
     action: 'Start time attack',
     icon: Timer,
     accent: 'emerald' as const,
@@ -27,8 +27,8 @@ const gameModes = [
   },
   {
     title: 'Scholar’s Wager',
-    description: 'Back your knowledge, wager your points, and move up the cohort rankings with each round.',
-    detail: 'Wager points',
+    description: 'Start with 100 points and wager up to 15 per answer. Reach 500 points to win.',
+    detail: '500-point goal',
     action: 'Place a wager',
     icon: CircleDollarSign,
     accent: 'gold' as const,

@@ -164,6 +164,7 @@ export default function QuizTakerDashboard() {
     attempts: number;
   } | null>(null);
   const [assignedQuizzes, setAssignedQuizzes] = useState<AssignedQuiz[]>([]);
+  const [visibleAssignments, setVisibleAssignments] = useState(3);
   const [studentName, setStudentName] = useState("");
   const [subscription, setSubscription] = useState<Subscription | null>(null);
   const [membershipLoading, setMembershipLoading] = useState(true);
@@ -765,7 +766,10 @@ export default function QuizTakerDashboard() {
                       ).map((item) => (
                         <button
                           key={item}
-                          onClick={() => setFilter(item)}
+                          onClick={() => {
+                            setFilter(item);
+                            setVisibleAssignments(3);
+                          }}
                           className={`rounded-md px-2 py-1 text-[0.690625rem] font-bold capitalize ${filter === item ? "bg-[#0d3b2e] text-white" : "bg-[#edf3ef] text-[#5c6a62]"}`}
                         >
                           {item === "in-progress" ? "Active" : item}
@@ -793,8 +797,8 @@ export default function QuizTakerDashboard() {
                         No exams in this view.
                       </p>
                     ) : (
-                      <div className="space-y-2">
-                        {filteredAssignments.slice(0, 3).map((quiz) => (
+                      <div id="assigned-exams-list" className="space-y-2">
+                        {filteredAssignments.slice(0, visibleAssignments).map((quiz) => (
                           <article
                             key={quiz.id}
                             className="rounded-lg bg-[#f2f6f3] p-3"
@@ -844,6 +848,17 @@ export default function QuizTakerDashboard() {
                             )}
                           </article>
                         ))}
+                        {visibleAssignments < filteredAssignments.length && (
+                          <button
+                            type="button"
+                            aria-controls="assigned-exams-list"
+                            aria-label="See more assigned exams"
+                            onClick={() => setVisibleAssignments((count) => count + 3)}
+                            className="mt-2 text-sm font-bold text-[#15513e] underline underline-offset-4 hover:text-[#0d3b2e]"
+                          >
+                            See more
+                          </button>
+                        )}
                       </div>
                     )}
                   </>

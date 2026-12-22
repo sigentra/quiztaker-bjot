@@ -10,6 +10,7 @@ interface RankedPlayer {
 
 export interface GameLeaderboardEntry extends RankedPlayer {
   score: number;
+  attempts?: number;
   correctAnswers?: number | null;
   questionsAnswered?: number;
   accuracy?: number | null;
@@ -18,6 +19,7 @@ export interface GameLeaderboardEntry extends RankedPlayer {
 
 export interface OverallLeaderboardEntry extends RankedPlayer {
   totalScore: number;
+  attempts?: number;
   gamesPlayed: number;
   breakdown: Record<GameId, number>;
 }

@@ -12,12 +12,12 @@ const compiled = ts.transpileModule(readFileSync(new URL('../src/components/game
 const question = (id) => ({ _id: id, question: `Question ${id}`, options: ['A', 'B'] });
 const initial = () => ({ serverTime: new Date().toISOString(), session: {
   id: 'round', gameType: 'time-attack', status: 'active', currentScore: 0, correctAnswers: 0,
-  questionsAnswered: 0, expiresAt: new Date(Date.now() + 30000).toISOString(),
+  questionsAnswered: 0, expiresAt: new Date(Date.now() + 60000).toISOString(),
   question: question('one'), upcomingQuestions: [question('two'), question('three')],
 } });
 function setup() {
   const data = initial();
-  const states = [data, '', false, false, false, 'A', '10', 30, false];
+  const states = [data, '', false, false, false, 'A', '10', 60, false];
   const refs = [];
   const effects = [];
   const requests = [];
@@ -111,4 +111,42 @@ test('the ready acknowledgement follows initial loading and runs only for an uns
   await flush();
   assert.equal(ui.states[2], false);
   assert.equal(ui.states[0].session.expiresAt, ui.data.session.expiresAt);
+});
+
+test('Time Attack initially displays a full minute', () => {
+  const ui = setup();
+  ui.states[7] = null;
+  const timer = nodes(ui.render(), node => node.props.role === 'timer')[0];
+  assert.equal(timer.props.children, '1:00');
+});
+
+test('wagers are capped at 15 points and cannot exceed the remaining balance', () => {
+  const ui = setup();
+  ui.data.session.gameType = 'scholars-wager';
+  ui.data.session.currentScore = 100;
+  ui.data.session.goalScore = 500;
+  const input = () => nodes(ui.render(), node => node.type === 'input' && node.props.type === 'number')[0];
+  assert.equal(input().props.max, 15);
+  input().props.onChange({ target: { value: '16' } });
+  assert.equal(submit(ui.render()).props.disabled, true);
+  input().props.onChange({ target: { value: '15' } });
+  assert.equal(submit(ui.render()).props.disabled, false);
+  ui.data.session.currentScore = 7;
+  assert.equal(input().props.max, 7);
+  input().props.onChange({ target: { value: '8' } });
+  assert.equal(submit(ui.render()).props.disabled, true);
+  input().props.onChange({ target: { value: '7' } });
+  assert.equal(submit(ui.render()).props.disabled, false);
+});
+
+test('resuming a wager round clamps an older wager selection to the new maximum', async () => {
+  const ui = setup();
+  ui.data.session.gameType = 'scholars-wager';
+  ui.data.session.currentScore = 100;
+  ui.states[6] = '50';
+  ui.render();
+  ui.effects[0]();
+  ui.requests[0].resolve(ui.data);
+  await flush();
+  assert.equal(ui.states[6], '15');
 });

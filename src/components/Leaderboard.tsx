@@ -139,18 +139,10 @@ function PodiumCard({ entry, tab }: { entry: Entry; tab: TabId }) {
       <dl className={styles.podiumStats}>
         <div>
           <dt>
-            {"gamesPlayed" in entry
-              ? "Challenges played"
-              : tab === "sudden-death"
-                ? "Best streak"
-                : "Correct answers"}
+            Completed attempts
           </dt>
           <dd>
-            {"gamesPlayed" in entry
-              ? `${entry.gamesPlayed} of 3`
-              : entry.correctAnswers != null
-                ? `${entry.correctAnswers} correct`
-                : "—"}
+            {entry.attempts?.toLocaleString() ?? "—"}
           </dd>
         </div>
         <div>
@@ -300,7 +292,10 @@ export default function Leaderboard() {
                   </span>
                 )}
               </strong>
-              <span>{trackName(entry.department)}</span>
+              <span>
+                {trackName(entry.department)}
+                {entry.attempts != null && ` · ${entry.attempts} ${entry.attempts === 1 ? "attempt" : "attempts"}`}
+              </span>
             </div>
           </div>
         </td>
@@ -367,7 +362,7 @@ export default function Leaderboard() {
           </Link>
           <h1>Weekly Leaderboard</h1>
           <p>
-            Your highest completed score per challenge mode, combined for the
+            Every completed attempt across all challenge modes, added to your
             <br className={styles.desktopBreak} /> ultimate weekly ranking.
           </p>
           <div className={styles.weekInfo}>
@@ -537,7 +532,7 @@ export default function Leaderboard() {
                   <p>
                     {target
                       ? `Target: ${target.displayName} (#${target.rank} · ${score(target).toLocaleString()} pts)`
-                      : "Your best completed round is the one that counts."}
+                      : "Every completed attempt adds to your weekly points."}
                   </p>
                 </div>
                 <Link href={playUrl} className={styles.playButton}>
@@ -605,9 +600,7 @@ export default function Leaderboard() {
                           <th>
                             {activeTab === "overall"
                               ? "Time Attack"
-                              : activeTab === "sudden-death"
-                                ? "Best streak"
-                                : "Correct"}
+                              : "Correct"}
                           </th>
                           <th>
                             {activeTab === "overall"
@@ -713,7 +706,7 @@ export default function Leaderboard() {
               3 games. One leaderboard.
             </strong>
             <p>
-              Your best completed score in each game adds to your overall weekly
+              Every completed attempt in each game adds to your overall weekly
               points. Every new week is a fresh start.
             </p>
             <footer>
@@ -731,7 +724,7 @@ export default function Leaderboard() {
             <strong>Chronological priority</strong>
             <p>
               Equal scores are ordered by who achieved them first. Overall ties
-              use the latest completion time among the contributing best rounds.
+              use the latest completion time among all contributing rounds.
             </p>
             <footer>
               <span>

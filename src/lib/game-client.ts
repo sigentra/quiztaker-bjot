@@ -17,7 +17,7 @@ export async function gameRequest<T>(path: string, body?: unknown): Promise<T> {
   return data as T;
 }
 export const gameRules: Record<GameId, string> = {
-  'time-attack': 'You have 30 seconds, starting after your first question loads. Each correct answer earns 10 points; wrong answers earn 0. The round ends when time runs out or you finish the subject’s questions.',
+  'time-attack': 'You have 60 seconds, starting after your first question loads. Each correct answer earns 10 points; wrong answers earn 0. The round ends when time runs out or you finish the subject’s questions.',
   'sudden-death': 'Earn 10 points for every correct answer. One wrong answer ends your round. Answer all available questions to finish with a perfect run.',
-  'scholars-wager': 'Start with 100 points and wager 1 to your current balance on each answer. A correct answer wins your wager; a wrong answer loses it. Reach 1,000 points to win, or finish when your balance reaches 0 or the questions run out.',
+  'scholars-wager': 'Start with 100 points and wager 1–15 points per answer, up to your current balance. A correct answer wins your wager; a wrong answer loses it. Reach 500 points to win, or finish when your balance reaches 0 or the questions run out.',
 };

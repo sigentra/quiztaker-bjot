@@ -30,7 +30,7 @@ export default function GamePlay({ sessionId }: { sessionId: string }) {
     displayedQuestion.current = next.session.question?._id;
     setWager((value) =>
       String(
-        Math.max(1, Math.min(Number(value) || 10, next.session.currentScore)),
+        Math.max(1, Math.min(Number(value) || 10, 15, next.session.currentScore)),
       ),
     );
   }, []);
@@ -128,11 +128,12 @@ export default function GamePlay({ sessionId }: { sessionId: string }) {
   }
   const game = session ? getGameConfig(session.gameType) : null;
   const question = session?.question;
+  const maxWager = Math.min(15, session?.currentScore ?? 0);
   const validWager =
     session?.gameType !== "scholars-wager" ||
     (Number.isInteger(Number(wager)) &&
       Number(wager) >= 1 &&
-      Number(wager) <= session.currentScore);
+      Number(wager) <= maxWager);
   return (
     <GameShell title={game?.name || "Game round"}>
       {error && (
@@ -161,6 +162,9 @@ export default function GamePlay({ sessionId }: { sessionId: string }) {
                 <strong className="text-2xl">
                   {session.currentScore.toLocaleString()} points
                 </strong>
+                {session.gameType === "scholars-wager" && (
+                  <p className="text-sm text-[#d8e6de]">Goal: {session.goalScore} points</p>
+                )}
               </div>
               <p className="text-sm">
                 {session.correctAnswers} correct / {session.questionsAnswered}{" "}
@@ -175,7 +179,7 @@ export default function GamePlay({ sessionId }: { sessionId: string }) {
                   }
                 >
                   {remaining === null
-                    ? "0:30"
+                    ? "1:00"
                     : `${Math.floor(remaining / 60)}:${String(remaining % 60).padStart(2, "0")}`}
                 </strong>
               )}
@@ -227,11 +231,11 @@ export default function GamePlay({ sessionId }: { sessionId: string }) {
                 </div>
                 {session.gameType === "scholars-wager" && (
                   <label className="mt-5 block text-sm font-bold">
-                    Your wager (1–{session.currentScore})
+                    Your wager (1–{maxWager})
                     <input
                       type="number"
                       min={1}
-                      max={session.currentScore}
+                      max={maxWager}
                       step={1}
                       value={wager}
                       disabled={busy}
@@ -291,7 +295,7 @@ export default function GamePlay({ sessionId }: { sessionId: string }) {
                 <p className="mt-3 text-gray-600">
                   {session.status === "quit" || !session.questionsAnswered
                     ? "This round does not count toward the weekly leaderboard."
-                    : "Your score is saved. Your best completed score for this game counts in the week the round finished."}
+                    : "Your score is saved and adds to your weekly total for this game in the week the round finished."}
                 </p>
                 <div className="mt-6 flex flex-wrap justify-center gap-3">
                   <Link
